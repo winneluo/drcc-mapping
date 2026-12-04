@@ -6,7 +6,7 @@ editor: visual
 
 ## Explore neighborhood health data
 
-This website explores data around the Duwamish River. Use the layer selector to switch between maps.
+This website explores data around the Duwamish River. Use the layer selector to switch between maps, and check "Tree Canopy" to overlay it. Each legend appears only while its layer is selected.
 
 ```{r, echo=FALSE, warning=FALSE, message=FALSE}
 library(sf)
@@ -14,27 +14,78 @@ library(leaflet)
 library(htmlwidgets)
 library(dplyr)
 library(readr)
+
 # ---- Load data -------------------------------------------------------------
-map_data    <- readRDS("map_data.rds")
-tracts_local <- readRDS("tracts_local.rds")
+map_data        <- readRDS("map_data.rds")
+tracts_local    <- readRDS("tracts_local.rds")
+canopy_filtered <- readRDS("Data/tree_canopy.rds")
 
-kc_le <-
-  read_csv('./Data/life_expectancy_king_county.csv')$life_expectancy_king_county[[2]]
 
-king_county <- st_read("./Data/king_county_shp/King_County_Political_Boundary_(no_waterbodies).shp",   quiet = TRUE) |>
+
+king_county_life_expectancy <-
+  read_csv("Data/life_expectancy_king_county.csv", show_col_types = FALSE)$life_expectancy_king_county[[2]]
+
+king_county <- st_read(
+  "Data/king_county_shp/King_County_Political_Boundary_(no_waterbodies).shp",
+  quiet = TRUE
+) |>
   st_make_valid() |>
   st_transform(4326) |>
   summarise(geometry = st_union(geometry))
-king_county <- king_county |>
-  mutate(
-    king_county_le = kc_le
-  )
-king_county_life_expectancy <- read_csv('./Data/life_expectancy_king_county.csv')$life_expectancy_king_county[[2]]
 
 # Leaflet needs WGS84 lon/lat
-map_data     <- st_transform(map_data, 4326)
-tracts_local <- st_transform(tracts_local, 4326)
-king_county  <- st_transform(king_county, 4326)
+map_data        <- st_transform(map_data, 4326)
+tracts_local    <- st_transform(tracts_local, 4326)
+canopy_filtered <- st_transform(canopy_filtered, 4326)
+
+
+zips       <- map_data |> st_transform(32610) |> st_make_valid()
+canopy_utm <- canopy_filtered |> st_transform(32610) |> st_make_valid()
+zips$zip_area_m2 <- as.numeric(st_area(zips))
+# Canopy area inside each ZIP
+pieces <- st_intersection(zips["ZCTA5CE20"], canopy_utm)
+
+canopy_by_zip <- pieces |>
+  mutate(canopy_area_m2 = as.numeric(st_area(geometry))) |>
+  st_drop_geometry() |>
+  group_by(ZCTA5CE20) |>
+  summarise(canopy_area_m2 = sum(canopy_area_m2))
+
+#map_data |> st_drop_geometry() |> select(ZCTA5CE20, pct_canopy) |> arrange(desc(pct_canopy))
+
+#saveRDS(map_data, "map_data.rds")
+
+
+tracts_utm <- tracts_local |> st_transform(32610) |> st_make_valid()
+tracts_utm$tract_id <- seq_len(nrow(tracts_utm))
+tracts_utm$tract_area_m2 <- as.numeric(st_area(tracts_utm))
+
+canopy_utm <- canopy_filtered |> st_transform(32610) |> st_make_valid()
+
+# Canopy area inside each tract
+pieces <- st_intersection(tracts_utm["tract_id"], canopy_utm)
+
+canopy_by_tract <- pieces |>
+  mutate(canopy_area_m2 = as.numeric(st_area(geometry))) |>
+  st_drop_geometry() |>
+  group_by(tract_id) |>
+  summarise(canopy_area_m2 = sum(canopy_area_m2))
+
+# Join the result back and calculate the percentage
+pct <- tracts_utm |>
+  st_drop_geometry() |>
+  select(tract_id, tract_area_m2) |>
+  left_join(canopy_by_tract, by = "tract_id") |>
+  mutate(
+    canopy_area_m2 = coalesce(canopy_area_m2, 0),
+    pct_canopy = round(100 * canopy_area_m2 / tract_area_m2, 1)
+  )
+
+tracts_local$pct_canopy <- pct$pct_canopy
+
+tracts_local |> st_drop_geometry() |> select(`Geography Name`, pct_canopy)
+
+saveRDS(tracts_local, "tracts_local.rds")
 
 # ---- Palettes --------------------------------------------------------------
 pal_asthma <- colorNumeric(
@@ -60,7 +111,7 @@ pal_life_tract <- colorNumeric(
 # King County asthma benchmark
 king_county_rate <- 37.2
 
-# ---- Bounds (used for initial view and when switching layers) --------------
+# ---- Bounds (initial view and when switching layers) -----------------------
 bb_zip   <- st_bbox(map_data)
 bb_tract <- st_bbox(tracts_local)
 
@@ -72,6 +123,7 @@ bounds_tract <- list(lng1 = unname(bb_tract["xmin"]), lat1 = unname(bb_tract["ym
 # ---- Combined map ----------------------------------------------------------
 leaflet() |>
   addTiles() |>
+  addMapPane("canopy", zIndex = 450) |>   # pane name must match pathOptions below
 
   # 1. Childhood asthma hospitalization rate (ZIP)
   addPolygons(
@@ -86,8 +138,7 @@ leaflet() |>
       "<br><b>Childhood asthma hospitalization rate:</b> ",
       round(children_asthma_hosp_rateper100k, 1), " per 100,000",
       "<br><b>King County comparison:</b> 37.2 per 100,000",
-      "<br><b>Difference from county rate:</b> ",
-      ifelse(
+      "<br><b>Difference from county rate:</b> ", ifelse(
         is.na(children_asthma_hosp_rateper100k),
         "Not available",
         paste0(
@@ -95,7 +146,8 @@ leaflet() |>
           round(children_asthma_hosp_rateper100k - king_county_rate, 1),
           " per 100,000"
         )
-      )
+      ),
+      "<br><b>Tree canopy:</b> ", round(pct_canopy, 1), "% of ZIP area"
     )
   ) |>
 
@@ -109,7 +161,8 @@ leaflet() |>
     weight = 1,
     popup = ~paste0(
       "<b>ZIP Code:</b> ", ZCTA5CE20,
-      "<br><b>Life expectancy:</b> ", round(life_expect_est, 1), " years"
+      "<br><b>Life expectancy:</b> ", round(life_expect_est, 1), " years",
+      "<br><b>Tree canopy:</b> ", round(pct_canopy, 1), "% of ZIP area"
     )
   ) |>
 
@@ -117,11 +170,11 @@ leaflet() |>
   addPolygons(
     data = king_county,
     group = "Life Expectancy (Tracts)",
-    fillColor = ~pal_life_tract(king_county_life_expectancy),
+    fillColor = pal_life_tract(king_county_life_expectancy),
     fillOpacity = 0.7,
     color = "#333333",
     weight = 2,
-    popup = ~paste0(
+    popup = paste0(
       "<b>King County life expectancy:</b> ",
       round(king_county_life_expectancy, 1), " years"
     )
@@ -135,11 +188,22 @@ leaflet() |>
     weight = 1.5,
     popup = ~paste0(
       "<b>Census tract:</b> ", `Geography Name`,
-      "<br><b>Life expectancy:</b> ", round(life_expect_est, 1), " years"
-    ),
+      "<br><b>Life expectancy:</b> ", round(life_expect_est, 1), " years",
+      "<br><b>Tree canopy:</b> ", pct_canopy, "% of tract area"
+      ),
     highlightOptions = highlightOptions(
       weight = 3, color = "#333333", bringToFront = TRUE
     )
+  ) |>
+
+  # Tree canopy overlay (flat semi-transparent green)
+  addPolygons(
+    data = canopy_filtered,
+    group = "Tree Canopy",
+    fillColor = "#1b7837",
+    fillOpacity = 0.5,
+    stroke = FALSE,
+    options = pathOptions(pane = "canopy", interactive = FALSE)
   ) |>
 
   # Legends: each gets its own CSS class so JavaScript can show/hide it
@@ -168,6 +232,13 @@ leaflet() |>
     opacity = 1,
     className = "info legend legend-tract"
   ) |>
+  addLegend(
+    position = "bottomleft",
+    colors = "#1b7837",
+    labels = "Tree canopy",
+    opacity = 0.5,
+    className = "info legend legend-canopy"
+  ) |>
 
   # King County benchmark box (belongs to the tract map)
   addControl(
@@ -181,11 +252,13 @@ leaflet() |>
     className = "leaflet-control legend-tract"
   ) |>
 
-  # Layer selector
+  # Layer selector (only one call)
   addLayersControl(
     baseGroups = c("Asthma", "Life Expectancy", "Life Expectancy (Tracts)"),
+    overlayGroups = "Tree Canopy",
     options = layersControlOptions(collapsed = FALSE)
   ) |>
+  hideGroup("Tree Canopy") |>
 
   fitBounds(bounds_zip$lng1, bounds_zip$lat1, bounds_zip$lng2, bounds_zip$lat2) |>
 
@@ -202,20 +275,33 @@ leaflet() |>
 
       function showLegend(layerName) {
         Object.keys(legendFor).forEach(function(name) {
-          var items = el.querySelectorAll('.' + legendFor[name]);
-          items.forEach(function(item) {
+          el.querySelectorAll('.' + legendFor[name]).forEach(function(item) {
             item.style.display = (name === layerName) ? '' : 'none';
           });
         });
       }
 
-      // Initial state: first base layer (Asthma) is selected
+      function toggleCanopy(show) {
+        el.querySelectorAll('.legend-canopy').forEach(function(item) {
+          item.style.display = show ? '' : 'none';
+        });
+      }
+
+      // Initial state: Asthma selected, canopy off
       showLegend('Asthma');
+      toggleCanopy(false);
 
       map.on('baselayerchange', function(e) {
         showLegend(e.name);
         var b = (e.name === 'Life Expectancy (Tracts)') ? data.tract : data.zip;
         map.fitBounds([[b.lat1, b.lng1], [b.lat2, b.lng2]]);
+      });
+
+      map.on('overlayadd', function(e) {
+        if (e.name === 'Tree Canopy') toggleCanopy(true);
+      });
+      map.on('overlayremove', function(e) {
+        if (e.name === 'Tree Canopy') toggleCanopy(false);
       });
     }
     ",
