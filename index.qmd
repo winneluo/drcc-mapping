@@ -8,7 +8,7 @@ editor: visual
 
 This website explores data around the Duwamish River. Use the layer selector to switch between maps, and check "Tree Canopy" to overlay Seattle tree canopy areas.
 
-Note: because the tree canopy data is Seattle only and not King County, some of the zip codes will not contain the full tree cover and percentage.
+Note: because the tree canopy data is Seattle only and not King , some of the zip codes will not contain the full tree cover and percentage.
 
 ```{r, echo=FALSE, warning=FALSE, message=FALSE}
 library(sf)
@@ -22,70 +22,6 @@ map_data        <- readRDS("map_data.rds")
 tracts_local    <- readRDS("tracts_local.rds")
 canopy_filtered <- readRDS("Data/tree_canopy.rds")
 
-
-
-king_county_life_expectancy <-
-  read_csv("Data/life_expectancy_king_county.csv", show_col_types = FALSE)$life_expectancy_king_county[[2]]
-
-king_county <- st_read(
-  "Data/king_county_shp/King_County_Political_Boundary_(no_waterbodies).shp",
-  quiet = TRUE
-) |>
-  st_make_valid() |>
-  st_transform(4326) |>
-  summarise(geometry = st_union(geometry))
-
-# Leaflet needs WGS84 lon/lat
-map_data        <- st_transform(map_data, 4326)
-tracts_local    <- st_transform(tracts_local, 4326)
-canopy_filtered <- st_transform(canopy_filtered, 4326)
-
-
-zips       <- map_data |> st_transform(32610) |> st_make_valid()
-canopy_utm <- canopy_filtered |> st_transform(32610) |> st_make_valid()
-zips$zip_area_m2 <- as.numeric(st_area(zips))
-# Canopy area inside each ZIP
-pieces <- st_intersection(zips["ZCTA5CE20"], canopy_utm)
-
-canopy_by_zip <- pieces |>
-  mutate(canopy_area_m2 = as.numeric(st_area(geometry))) |>
-  st_drop_geometry() |>
-  group_by(ZCTA5CE20) |>
-  summarise(canopy_area_m2 = sum(canopy_area_m2))
-
-#map_data |> st_drop_geometry() |> select(ZCTA5CE20, pct_canopy) |> arrange(desc(pct_canopy))
-
-#saveRDS(map_data, "map_data.rds")
-
-
-tracts_utm <- tracts_local |> st_transform(32610) |> st_make_valid()
-tracts_utm$tract_id <- seq_len(nrow(tracts_utm))
-tracts_utm$tract_area_m2 <- as.numeric(st_area(tracts_utm))
-
-canopy_utm <- canopy_filtered |> st_transform(32610) |> st_make_valid()
-
-# Canopy area inside each tract
-pieces <- st_intersection(tracts_utm["tract_id"], canopy_utm)
-
-canopy_by_tract <- pieces |>
-  mutate(canopy_area_m2 = as.numeric(st_area(geometry))) |>
-  st_drop_geometry() |>
-  group_by(tract_id) |>
-  summarise(canopy_area_m2 = sum(canopy_area_m2))
-
-# Join the result back and calculate the percentage
-pct <- tracts_utm |>
-  st_drop_geometry() |>
-  select(tract_id, tract_area_m2) |>
-  left_join(canopy_by_tract, by = "tract_id") |>
-  mutate(
-    canopy_area_m2 = coalesce(canopy_area_m2, 0),
-    pct_canopy = round(100 * canopy_area_m2 / tract_area_m2, 1)
-  )
-
-tracts_local$pct_canopy <- pct$pct_canopy
-
-saveRDS(tracts_local, "tracts_local.rds")
 
 # ---- Palettes --------------------------------------------------------------
 pal_asthma <- colorNumeric(
@@ -224,7 +160,7 @@ leaflet() |>
     title = "Life expectancy (years)",
     className = "info legend legend-life"
   ) |>
-  addLegend(.  ``
+  addLegend(
     position = "bottomright",
     pal = pal_life_tract,
     values = life_values,
@@ -306,4 +242,5 @@ leaflet() |>
     ",
     data = list(zip = bounds_zip, tract = bounds_tract)
   )
+
 ```
