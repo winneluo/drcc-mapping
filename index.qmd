@@ -6,7 +6,9 @@ editor: visual
 
 ## Explore neighborhood health data
 
-This website explores data around the Duwamish River. Use the layer selector to switch between maps, and check "Tree Canopy" to overlay it. Each legend appears only while its layer is selected.
+This website explores data around the Duwamish River. Use the layer selector to switch between maps, and check "Tree Canopy" to overlay Seattle tree canopy areas.
+
+Note: because the tree canopy data is Seattle only and not King County, some of the zip codes will not contain the full tree cover and percentage.
 
 ```{r, echo=FALSE, warning=FALSE, message=FALSE}
 library(sf)
