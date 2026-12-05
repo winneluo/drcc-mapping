@@ -12,7 +12,7 @@ This website explores data around the Duwamish River. Use the layer selector to 
 library(sf)
 library(leaflet)
 library(htmlwidgets)
-library(dplyr)
+library(dplyr)ing 
 library(readr)
 
 # ---- Load data -------------------------------------------------------------
@@ -82,8 +82,6 @@ pct <- tracts_utm |>
   )
 
 tracts_local$pct_canopy <- pct$pct_canopy
-
-tracts_local |> st_drop_geometry() |> select(`Geography Name`, pct_canopy)
 
 saveRDS(tracts_local, "tracts_local.rds")
 
@@ -224,7 +222,7 @@ leaflet() |>
     title = "Life expectancy (years)",
     className = "info legend legend-life"
   ) |>
-  addLegend(
+  addLegend(.  ``
     position = "bottomright",
     pal = pal_life_tract,
     values = life_values,
@@ -296,7 +294,6 @@ leaflet() |>
         var b = (e.name === 'Life Expectancy (Tracts)') ? data.tract : data.zip;
         map.fitBounds([[b.lat1, b.lng1], [b.lat2, b.lng2]]);
       });
-
       map.on('overlayadd', function(e) {
         if (e.name === 'Tree Canopy') toggleCanopy(true);
       });
