@@ -14,7 +14,7 @@ Note: because the tree canopy data is Seattle only and not King County, some of 
 library(sf)
 library(leaflet)
 library(htmlwidgets)
-library(dplyr)ing 
+library(dplyr)
 library(readr)
 
 # ---- Load data -------------------------------------------------------------
